@@ -5,7 +5,7 @@
 - [x] Inventory the workflows and establish a cost baseline.
 - [x] Implement change detection and runner optimizations.
 - [x] Validate the workflow files, affected paths, and local commands.
-- [ ] Record the savings estimate and owner follow-up.
+- [x] Record the savings estimate and owner follow-up.
 
 ## Baseline inventory
 
@@ -39,3 +39,9 @@ An unauthenticated request to `https://api.github.com/repos/ubiquity/card-issuan
 - Ran the workflow's Node commit validator against 83 messages and got the same results as the upstream validator. The empty push fixture and PR API fixtures for valid, invalid, empty, and HTTP error responses passed. The validator also passed on the public PR #42 commits response.
 - Ran the Cloudflare shell step with a mock Wrangler. It selected the existing project or created it with `development` as the production branch, then passed `static` and `card-issuance` to `wrangler pages publish` in both cases. No live deployment was attempted.
 - Tested the existing deployment toolchain separately. On Node 18.14.1 with Yarn Classic 1.22.22, `yarn cache dir` succeeded and `yarn install` failed because `package.json` requires Node 20.3.0 or newer. `npm install -g wrangler` installed Wrangler 4.171.1 with engine warnings, and `wrangler --version` exited 1 because that version requires Node 22.12.0 or newer. These failures affect the original deployment configuration too.
+
+## Estimated savings and owner follow-up
+
+- **Typical docs-only PR** saves an estimated **1.4–4.8 Linux runner minutes** per run when the original deployment would have completed. This uses the baseline's 1–3 minutes for deployment and 1–2 minutes for Conventional Commits, less an estimated 5–15 seconds for the detector and 5–20 seconds for the streamlined commit check. Concurrent-run cancellation, cache hits, repeat pushes, and production runs are excluded from this estimate.
+- **A month with historical PR activity** saves an estimated **3–10 Linux runner minutes** at the same baseline. Eleven of the 13 public PRs would have skipped deployment, and they were opened across six active months. The estimate also includes the smaller net savings from streamlined commit checking on the two PRs that would still deploy. Months with no PR activity contribute zero PR savings. If the existing Node mismatch ends the deploy job early, savings will be lower and the detector can offset the time saved by skipping that early failure. These are runner-time estimates. Standard Linux runners on public GitHub repositories are free. [Public PR history](https://github.com/ubiquity/card-issuance/pulls?q=is%3Apr) · [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+- **Owner follow-up** requires no branch protection, secret, or repository settings changes for this optimization. The existing `Deploy to Cloudflare Pages` and `Conventional Commits` check names and job IDs are preserved. A separate deployment toolchain update is needed for successful publishing with current Wrangler and the project's declared Node engine.
