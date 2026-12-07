@@ -7,20 +7,76 @@ on:
   pull_request:
 
 jobs:
-  deploy-to-cloudflare:
-    name: Deploy to Cloudflare Pages
-    runs-on: ubuntu-22.04
+  changes:
+    name: Detect deployment changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check deployment inputs
+        id: diff
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          base="$BASE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=$(git merge-base "$BASE_SHA" "$HEAD_SHA") || base=""
+          fi
+
+          changed_files=$(mktemp)
+          trap 'rm -f "$changed_files"' EXIT
+          deploy=true
+          # Treat unknown paths and unavailable comparisons as deployment inputs.
+          if [[ -n "$base" ]] && git diff --name-only --no-renames -z "$base" "$HEAD_SHA" -- > "$changed_files"; then
+            deploy=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                .github/pull_request_template.md) continue ;;
+                */*) ;;
+                *.md | 'Fill out questionnaire from consultant 3.csv' | 'Fill out questionnaire from consultant 3.xlsx' | \
+                  'Receive 1 offer from a card issuance provider' | index.ts) continue ;;
+              esac
+              deploy=true
+              break
+            done < "$changed_files"
+          fi
+          printf 'deploy=%s\n' "$deploy" >> "$GITHUB_OUTPUT"
+
+  deploy-to-cloudflare:
+    name: Deploy to Cloudflare Pages
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.deploy != 'false') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: cloudflare-pages-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: "18.14.1"
+          cache: yarn
+          cache-dependency-path: yarn.lock
 
       - name: Yarn Install
         run: yarn install
@@ -37,9 +93,9 @@ jobs:
         run: |
           IFS='/' read -ra fields <<< "$REPOSITORY"
           projectName="${fields[1]}"
-          echo $projectName
+          echo "$projectName"
           wrangler pages project list > project_list.txt
-          if grep -q $projectName project_list.txt; then
+          if grep -q "$projectName" project_list.txt; then
             echo "Project found"
           else
             echo "Project not found"
