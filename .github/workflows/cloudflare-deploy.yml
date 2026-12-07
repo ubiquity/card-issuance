@@ -38,14 +38,18 @@ jobs:
           trap 'rm -f "$changed_files"' EXIT
           deploy=true
           # Treat unknown paths and unavailable comparisons as deployment inputs.
-          if [[ -n "$base" ]] && git diff --name-only --no-renames -z "$base" "$HEAD_SHA" -- . \
-            ':(top,glob,exclude)*.md' \
-            ':(top,literal,exclude).github/pull_request_template.md' \
-            ':(top,literal,exclude)Fill out questionnaire from consultant 3.csv' \
-            ':(top,literal,exclude)Fill out questionnaire from consultant 3.xlsx' \
-            ':(top,literal,exclude)Receive 1 offer from a card issuance provider' \
-            ':(top,literal,exclude)index.ts' > "$changed_files" && [[ ! -s "$changed_files" ]]; then
+          if [[ -n "$base" ]] && git diff --name-only --no-renames -z "$base" "$HEAD_SHA" -- > "$changed_files"; then
             deploy=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                .github/pull_request_template.md) continue ;;
+                */*) ;;
+                *.md | 'Fill out questionnaire from consultant 3.csv' | 'Fill out questionnaire from consultant 3.xlsx' | \
+                  'Receive 1 offer from a card issuance provider' | index.ts) continue ;;
+              esac
+              deploy=true
+              break
+            done < "$changed_files"
           fi
           printf 'deploy=%s\n' "$deploy" >> "$GITHUB_OUTPUT"
 
