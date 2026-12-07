@@ -3,7 +3,7 @@
 ## Checklist
 
 - [x] Inventory the workflows and establish a cost baseline.
-- [ ] Implement change detection and runner optimizations.
+- [x] Implement change detection and runner optimizations.
 - [ ] Validate the workflow files, affected paths, and local commands.
 - [ ] Record the savings estimate and owner follow-up.
 
@@ -17,3 +17,10 @@ The repository README describes Cloudflare previews and Conventional Commits. Th
 | `conventional-commits.yml` | `pull_request` and pushes to `development` | `Conventional Commits` (`conventional-commits`), `ubuntu-latest` | Uses `ubiquity/action-conventional-commits@master` to validate the last commit message supplied by the event (push) or the PR commits API response. The action sets up Node 18.14.1, clones its own repository, installs its dependencies, and starts `tsx`. | 1–2 minutes, mostly setup and install |
 
 An unauthenticated request to `https://api.github.com/repos/ubiquity/card-issuance/actions/runs?per_page=30` returned HTTP 200 with `total_count: 0`. The cost ranges are estimates from the job steps. Both workflows already avoid feature-branch push runs. The inventory found no matrices, schedules, or draft-specific conditions.
+
+## Implemented changes
+
+- Every PR still starts both workflows. `Detect deployment changes` compares the PR head with its merge base and push ranges with the event's previous tip. It skips `Deploy to Cloudflare Pages` for root Markdown, the PR template, the named research attachments, and the unused template entry point `index.ts`. Assets in `static/`, workflows, actions, configuration, dependency manifests, lockfiles, and any other paths trigger deployment. Rename endpoints are considered independently. An unavailable comparison runs deployment.
+- Deployment concurrency applies to the publish job, with a separate group per PR or production ref and `cancel-in-progress: false`. The publish job uses a shallow checkout and caches Yarn's package downloads by `yarn.lock`. Both checkouts discard credentials. The existing Yarn and Wrangler install commands, project selection, production branch, and `static` publish directory are preserved.
+- `Conventional Commits` runs for each PR and `development` push. The job uses the runner's Node and preserves the upstream action's accepted types, exceptions, normalization, and commit selection, including the last commit on the first PR response page. PR API errors surface as job errors. The job no longer needs a checkout, a separate Node setup, a clone of the action, or its dependency install. Superseded runs are cancelled per PR or branch. [Upstream action at the inspected revision](https://github.com/ubiquity/action-conventional-commits/tree/b35d0804a7c274a295a55ae4c388429d1f1a7fce/src)
+- Job timeouts are 3 minutes for Conventional Commits, 5 minutes for change detection, and 15 minutes for deployment. These allow for runner startup and network variability given the estimated durations. Checkout and Node setup use full SHAs from the official action repositories.

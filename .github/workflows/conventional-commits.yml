@@ -5,10 +5,53 @@ on:
   push:
     branches: [development]
 
+concurrency:
+  group: conventional-commits-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   conventional-commits:
     name: Conventional Commits
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
     steps:
-      - uses: actions/checkout@v3
-      - uses: ubiquity/action-conventional-commits@master
+      - name: Check commit messages
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+
+          const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          let commits = event.commits;
+          if (event.pull_request) {
+            const response = await fetch(event.pull_request.commits_url, {
+              headers: { Accept: 'application/vnd.github+json' },
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!response.ok) {
+              throw new Error(`Could not retrieve PR commits (HTTP ${response.status})`);
+            }
+            commits = (await response.json()).map(({ commit }) => commit);
+          }
+
+          const commit = commits.at(-1);
+          if (!commit) {
+            console.log('No commits to check.');
+          } else {
+            // Preserve the validator used by ubiquity/action-conventional-commits.
+            const allowedTypes = [
+              'feat', 'fix', 'docs', 'style', 'refactor', 'test', 'build',
+              'perf', 'ci', 'chore', 'revert', 'merge', 'update', 'wip',
+            ];
+            const exceptions = ['Merge ', 'Revert ', 'Update ', 'Initial commit'];
+            const [header] = commit.message.split(':');
+            const type = header.toLowerCase().replace(/\(\S*?\)/, '').replace(/[^a-z]/g, '');
+            if (exceptions.some((prefix) => commit.message.startsWith(prefix)) || allowedTypes.includes(type)) {
+              console.log('Commit message follows the Conventional Commits rules.');
+            } else {
+              console.error('Commit message failed the Conventional Commits rules.');
+              process.exitCode = 1;
+            }
+          }
+          NODE
